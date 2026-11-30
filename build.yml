@@ -1,0 +1,78 @@
+name: Build Android App
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'Alkalmazás neve'
+        required: true
+        default: 'Phoenix Mozi'
+      package_id:
+        description: 'Csomag azonosító'
+        required: true
+        default: 'com.phoenix.mozi'
+      build_format:
+        description: 'Kimeneti formátum (apk vagy aab)'
+        required: true
+        default: 'apk'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository letöltése
+        uses: actions/checkout@v4
+
+      - name: Node.js beállítása
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Java (JDK 17) beállítása
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Android SDK előkészítése
+        uses: android-actions/setup-android@v3
+
+      - name: Projekt függőségek és Cordova / WebView keretrendszer telepítése
+        run: |
+          npm install -g cordova
+          echo "Környezet előkészítve a(z) ${{ github.event.inputs.app_name }} számára."
+
+      - name: Android platform hozzáadása és build indítása
+        run: |
+          # Ellenőrizzük, hogy létezik-e a www mappa, ha nem, hozzuk létre a index.html-ből
+          if [ ! -d "www" ]; then
+            mkdir www
+            if [ -f "index.html" ]; then
+              cp index.html www/
+            else
+              echo "<h1>Phoenix Mozi</h1>" > www/index.html
+            fi
+          fi
+
+          # Ideiglenes Cordova projekt indítása a WebView APK generáláshoz
+          cordova create temp_app ${{ github.event.inputs.package_id }} "${{ github.event.inputs.app_name }}"
+          cd temp_app
+          cordova platform add android
+
+          # Weboldal másolása a Cordova projektbe
+          rm -rf www/*
+          cp -r ../www/* www/
+
+          # APK fordítása Release módban
+          cordova build android --release
+
+          # Eredmények áthelyezése az output mappába
+          mkdir -p ../output
+          find platforms/android/app/build/outputs/apk/ -name "*.apk" -exec cp {} ../output/ \;
+          cd ..
+
+      - name: Eredmény mentése (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-app-${{ github.event.inputs.build_format }}
+          path: output/
